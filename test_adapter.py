@@ -4,12 +4,25 @@ import json
 from pathlib import Path
 import sys
 import threading
+from unittest.mock import patch
 import time
 import unittest
 
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from server import Bridge, BridgeError
+
+
+def start_fixture(server):
+    ready = threading.Event()
+
+    def serve():
+        ready.set()
+        server.serve_forever(poll_interval=0.02)
+
+    threading.Thread(target=serve, daemon=True).start()
+    if not ready.wait(5):
+        raise RuntimeError('Fixture server did not start')
 
 
 class Tests(unittest.TestCase):
@@ -47,8 +60,8 @@ class Tests(unittest.TestCase):
                     self.reply({'success': True, 'result': payload['windowId']})
         self.http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.handler = Handler
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
-        self.bridge = Bridge([self.http.server_port], execute_timeout=0.05)
+        start_fixture(self.http)
+        self.bridge = Bridge([self.http.server_port], execute_timeout=5, discovery_timeout=5)
 
     def tearDown(self):
         self.http.shutdown()
@@ -82,17 +95,33 @@ class Tests(unittest.TestCase):
 
     def test_timeout_and_no_retry(self):
         self.state['windows'] = [{'windowId': 'a', 'connected': True}]
+        self.bridge.execute_timeout = 0.05
         self.state['mode'] = 'timeout'
         with self.assertRaises(BridgeError) as result:
             self.bridge.execute('return 1;', 'a')
         self.assertTrue(result.exception.uncertain)
         self.assertEqual(len(self.state['posts']), 1)
 
+    def test_indeterminate_bridge_blocks_writes(self):
+        bridge = Bridge([self.http.server_port, 1])
+        original = bridge.request
+
+        def slow(port, path, *args, **kwargs):
+            if port == 1:
+                raise BridgeError("Delayed fixture") from TimeoutError()
+            return original(port, path, *args, **kwargs)
+
+        with patch.object(bridge, 'request', slow):
+            with self.assertRaises(BridgeError) as result:
+                bridge.execute('return 1;', 'a')
+        self.assertEqual(result.exception.details['unconfirmed'], [1])
+        self.assertEqual(self.state['posts'], [])
+
     def test_multiple_bridges_are_rejected(self):
         second = ThreadingHTTPServer(('127.0.0.1', 0), self.handler)
-        threading.Thread(target=second.serve_forever, daemon=True).start()
+        start_fixture(second)
         try:
-            bridge = Bridge([self.http.server_port, second.server_port])
+            bridge = Bridge([self.http.server_port, second.server_port], discovery_timeout=5)
             with self.assertRaises(BridgeError) as result:
                 bridge.discover()
             self.assertEqual(set(result.exception.details['ports']), {self.http.server_port, second.server_port})

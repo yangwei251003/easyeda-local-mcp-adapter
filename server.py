@@ -34,8 +34,9 @@ class BridgeError(Exception):
 
 
 class Bridge:
-    def __init__(self, ports=range(49620, 49630), execute_timeout=35):
-        self.ports = ports
+    def __init__(self, ports=range(49620, 49630), execute_timeout=35, discovery_timeout=1.0):
+        self.ports = tuple(ports)
+        self.discovery_timeout = discovery_timeout
         self.execute_timeout = execute_timeout
         # Ignore proxy settings and never follow redirects outside loopback.
         class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -65,13 +66,20 @@ class Bridge:
 
     def discover(self):
         found = []
+        unconfirmed = []
         for port in self.ports:
             try:
-                health = self.request(port, '/health', timeout=0.3)
+                health = self.request(port, '/health', timeout=self.discovery_timeout)
                 if health.get('service') == 'easyeda-bridge':
                     found.append((port, health))
-            except BridgeError:
-                pass
+            except BridgeError as error:
+                cause = error.__cause__
+                reason = getattr(cause, 'reason', cause)
+                if isinstance(reason, TimeoutError):
+                    unconfirmed.append(port)
+        if unconfirmed:
+            raise BridgeError('Bridge discovery timed out. Confirm the target before continuing.',
+                              details={'unconfirmed': unconfirmed, 'ports': [p for p, _ in found]})
         if len(found) > 1:
             raise BridgeError('Multiple bridge servers found; stop stale bridge instances first.', details={'ports': [p for p, _ in found]})
         return found[0] if found else None
