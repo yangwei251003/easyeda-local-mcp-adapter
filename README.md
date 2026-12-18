@@ -129,3 +129,7 @@ GitHub Pages 无法提供本机 stdio 或访问你电脑上的 EDA，故本项�
 ## 许可与来源
 
 原创适配器、测试与本文档采用 [MIT License](LICENSE)。EasyEDA、官方 Skill / Bridge、Run API Gateway 和 MCP SDK 保留各自权利与许可。本项目只调用其公开接口，没有复制官方 Bridge、扩展包或 API 文档，也不包含私人配置、Bridge 日志或原始 EDA 设计。
+
+## 使用与边界 · 端口快照
+
+安装依赖后在空目录运行 `python 路径/report.py`，打开 bridge-status.html。仅查询原有本机健康接口，文件已存在时拒绝覆盖。超时仍阻止执行。

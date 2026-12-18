@@ -64,7 +64,7 @@ class Bridge:
         except (OSError, ValueError, urllib.error.URLError) as exc:
             raise BridgeError(f'Bridge transport/response failure: {exc}', payload is not None) from exc
 
-    def discover(self):
+    def survey(self):
         found = []
         unconfirmed = []
         for port in self.ports:
@@ -77,6 +77,10 @@ class Bridge:
                 reason = getattr(cause, 'reason', cause)
                 if isinstance(reason, TimeoutError):
                     unconfirmed.append(port)
+        return found, unconfirmed
+
+    def discover(self):
+        found, unconfirmed = self.survey()
         if unconfirmed:
             raise BridgeError('Bridge discovery timed out. Confirm the target before continuing.',
                               details={'unconfirmed': unconfirmed, 'ports': [p for p, _ in found]})
